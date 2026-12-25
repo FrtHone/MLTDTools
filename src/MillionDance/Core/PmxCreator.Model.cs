@@ -63,8 +63,12 @@ namespace OpenMLTD.MillionDance.Core {
             var materials = AddMaterials(combinedMesh, details, model, out materialList);
             model.Materials = materials;
 
-            var emotionMorphs = AddEmotionMorphs(combinedMesh);
-            model.Morphs = emotionMorphs;
+            model.Morphs = AddEmotionMorphs(combinedMesh);
+            if (_conversionConfig.ImportPhysics) {
+                var physics = new Physics(this);
+                (model.RigidBodies, model.Joints) = physics.ImportPhysics(bones, vertices, bodySway, headSway);
+                model.Morphs = model.Morphs.Concat(physics.CreateClearanceMorphs(model)).ToArray();
+            }
 
             // PMX Editor requires at least one node (root), or it will crash because these code:
             /**
@@ -73,13 +77,8 @@ namespace OpenMLTD.MillionDance.Core {
              * this.PXNode.Clear();
              * this.PXNode.Capacity = base.NodeList.Count - 1; // notice this line
              */
-            var nodes = AddBoneNodesAsGroups(bones, emotionMorphs);
+            var nodes = AddBoneNodesAsGroups(bones, model.Morphs);
             model.Nodes = nodes;
-
-            if (_conversionConfig.ImportPhysics) {
-                var physics = new Physics(this);
-                (model.RigidBodies, model.Joints) = physics.ImportPhysics(bones, bodySway, headSway);
-            }
 
             return model;
         }

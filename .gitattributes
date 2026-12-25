@@ -1,0 +1,2 @@
+# Patches use LF and one leading space for empty context lines.
+scripts/assetstudio-unity2021.patch text eol=lf whitespace=-blank-at-eol

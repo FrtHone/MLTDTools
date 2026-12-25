@@ -2,6 +2,31 @@
 
 Tools for [THE iDOLM@STER Million Live! Theater Days](https://millionlive.idolmaster.jp/theaterdays/) (MiriShita/ミリシタ). A sister project of [OpenCGSS/DereTore](https://github.com/OpenCGSS/DereTore).
 
+## MillionDance in this fork
+
+This fork adds a [Blender 4.5 command-line exporter](scripts/blender/README.md), [Unity 2021 bundle support](scripts/MillionDance-Unity2021.md), and [PMX physics and clearance controls](scripts/MillionDance-Physics.md). It also reads lip cues from view-specific scenarios and fixes overlapping eyelid keys. The release links below point to the original tools.
+
+### 从源码构建并导出 Blender 工程
+
+准备 Windows、Git、Visual Studio MSBuild、.NET Framework 4.7.2 目标包和 Blender 4.5 LTS。将 [上游 v0.3.0 发布包](https://github.com/OpenMLTD/MLTDTools/releases/download/v0.3.0/miritore-appveyor-rel-v0.3.0.84.zip) 单独解压到仓库旁的 `miritore-v0.3.0` 目录。确保该目录直接包含 `MillionDance.exe` 和 `AssetStudio.dll`。下面的命令会替换该依赖目录中的读取库，请使用新解压的副本。
+
+在仓库根目录的 PowerShell 运行以下命令。读取库构建脚本会自动将仓库内的补丁应用到指定版本的 AssetStudio 子模块。
+
+```powershell
+git submodule update --init thirdparty/AssetStudio
+.\scripts\build_milliondance_reader.ps1
+Copy-Item .\thirdparty\AssetStudio\AssetStudio\bin\Release\AssetStudio.dll ..\miritore-v0.3.0\AssetStudio.dll
+.\scripts\build_milliondance_physics.ps1 -SourceRoot . -ReleaseDir ..\miritore-v0.3.0 -OutputDir .\scripts\blender\bin
+```
+
+把自己的模型和动作包放入仓库旁的 `pack\motion` 目录，按实际身高调整厘米数。加上 `-ModelOnly` 可以只导出模型。游戏资源和生成的工程需自行提供或生成。
+
+```powershell
+.\scripts\blender\Export-Blender.cmd ..\pack\motion ..\dance.blend -Height 160
+```
+
+## Upstream project
+
 [![AppVeyor](https://img.shields.io/appveyor/ci/hozuki/mltdtools.svg)](https://ci.appveyor.com/project/hozuki/mltdtools)
 [![GitHub contributors](https://img.shields.io/github/contributors/OpenMLTD/MLTDTools.svg)](https://github.com/OpenMLTD/MLTDTools/graphs/contributors)
 [![GitHub (pre-)release](https://img.shields.io/github/release/OpenMLTD/MLTDTools/all.svg)](https://github.com/OpenMLTD/MLTDTools/releases)

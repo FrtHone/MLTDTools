@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using Imas.Data.Serialized;
 using JetBrains.Annotations;
@@ -168,7 +169,9 @@ namespace OpenMLTD.MillionDance.Core {
                         // Don't generate frames for these control codes(?)
                         case LipCode.Control1:
                         case LipCode.Control2:
-                        case LipCode.Control3: {
+                        case LipCode.Control3:
+                        case LipCode.Control4:
+                        case LipCode.Control5: {
                             shouldUpdateLastFrameTime = false;
                             break;
                         }
@@ -185,7 +188,7 @@ namespace OpenMLTD.MillionDance.Core {
                 }
             }
 
-            return frameList.ToArray();
+            return UniqueFacialFrames(frameList);
         }
 
         private void AddSilenceFrame([NotNull, ItemNotNull] List<VmdFacialFrame> frameList, float currentTime) {
@@ -243,6 +246,8 @@ namespace OpenMLTD.MillionDance.Core {
                 case LipCode.Control1:
                 case LipCode.Control2:
                 case LipCode.Control3:
+                case LipCode.Control4:
+                case LipCode.Control5:
                     return false;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(code), code, "Invalid lip code.");
@@ -253,115 +258,70 @@ namespace OpenMLTD.MillionDance.Core {
         private VmdFacialFrame[] CreateFacialExpressionFrames([NotNull] ScenarioObject facialExpr, int formationNumber) {
             var frameList = new List<VmdFacialFrame>();
 
-            var expControls = facialExpr.Scenario.WhereToArray(s => s.Type == ScenarioDataType.FacialExpression && s.Idol == formationNumber - 1);
-
-            Debug.Assert(expControls.Length > 0, "Expression controls should exist.");
+            // At a scene cut multiple events can share a timestamp. Only the final state is visible.
+            var controls = facialExpr.Scenario
+                .Where(s => s.Type == ScenarioDataType.FacialExpression && s.Idol == formationNumber - 1)
+                .GroupBy(s => s.AbsoluteTime).Select(g => g.Last()).OrderBy(s => s.AbsoluteTime);
 
             var mappings = _conversionConfig.FacialExpressionMappings;
+            var missing = new HashSet<int>();
+            EventScenarioData previous = null;
+            IReadOnlyDictionary<string, float> previousValues = null;
 
-            // Note that here we don't process blinks (which happens in MLTD)
-            for (var i = 0; i < expControls.Length; i++) {
-                var exp = expControls[i];
-                var currentTime = (float)exp.AbsoluteTime;
-
-                bool areEyesOpen;
-
-                var eyesClosedRatio = exp.EyeClosed ? 1.0f : 0.0f;
-
-                frameList.Add(CreateFacialFrame(currentTime, "E_metoji_r", eyesClosedRatio));
-                frameList.Add(CreateFacialFrame(currentTime, "E_metoji_l", eyesClosedRatio));
-
-                if (i > 0) {
-                    if (expControls[i - 1].EyeClosed != exp.EyeClosed) {
-                        frameList.Add(CreateFacialFrame(currentTime - HalfEyeBlinkTime, "E_metoji_r", 1 - eyesClosedRatio));
-                        frameList.Add(CreateFacialFrame(currentTime - HalfEyeBlinkTime, "E_metoji_l", 1 - eyesClosedRatio));
+            foreach (var exp in controls) {
+                var time = (float)exp.AbsoluteTime;
+                if (!mappings.TryGetValue(exp.Param, out var values)) {
+                    if (missing.Add(exp.Param)) {
+                        Trace.TraceWarning("Facial expression key {0} is missing. Using the default expression.", exp.Param);
                     }
+                    values = mappings[0];
                 }
 
-                if (exp.EyeClosed) {
-                    areEyesOpen = false;
-                } else {
-                    do {
-                        if (i > 0) {
-                            if (expControls[i - 1].EyeClosed) {
-                                areEyesOpen = false;
-                                break;
-                            }
-                        }
+                var blinkChanged = previous != null && previous.EyeClosed != exp.EyeClosed;
+                var expressionChanged = previous != null && previous.Param != exp.Param;
+                if (blinkChanged || expressionChanged) {
+                    var lastTime = (float)previous.AbsoluteTime;
+                    var blinkStart = Math.Max(lastTime, time - HalfEyeBlinkTime);
+                    var expressionStart = Math.Max(lastTime, time - FacialExpressionTransitionTime);
 
-                        if (i < expControls.Length - 1) {
-                            if (expControls[i + 1].EyeClosed) {
-                                if (currentTime >= expControls[i + 1].AbsoluteTime - HalfEyeBlinkTime) {
-                                    areEyesOpen = false;
-                                    break;
-                                }
-                            }
-                        }
-
-                        areEyesOpen = true;
-                    } while (false);
-                }
-
-                {
-                    // The key associated with a group of morph values, representing a whole facial expression
-                    var expressionKey = exp.Param;
-
-                    if (!mappings.ContainsKey(expressionKey)) {
-                        Trace.TraceWarning("Facial expression key {0} is not found (at time {1}), using default emotion instead.", exp.Param, currentTime);
-
-                        expressionKey = 0;
+                    if (blinkChanged) {
+                        frameList.Add(CreateFacialFrame(blinkStart, "E_metoji_r", previous.EyeClosed ? 1 : 0));
+                        frameList.Add(CreateFacialFrame(blinkStart, "E_metoji_l", previous.EyeClosed ? 1 : 0));
                     }
-
-                    foreach (var kv in mappings[expressionKey]) {
-                        var morphName = kv.Key;
-
-                        if (EyesFilteredMorphs.Contains(morphName)) {
+                    foreach (var kv in previousValues) {
+                        if (EyesFilteredMorphs.Contains(kv.Key)) {
                             continue;
                         }
-
-                        if (EyesAffectedMorphs.Contains(morphName) && !areEyesOpen) {
-                            continue;
-                        }
-
-                        frameList.Add(CreateFacialFrame(currentTime, morphName, kv.Value));
-                    }
-
-                    // TODO: There is still one problem though, if an eye morph (say, E_wink_l) is activated BEFORE blinking, there is still a disaster.
-                    //       But I am not sure how to handle that case. If that happens, it probably means something went wrong in animation directing.
-                    //       Logical animations won't let you blink while you are winking.
-
-                    if (i > 0) {
-                        if (expControls[i - 1].Param != exp.Param) {
-                            var lastExpressionKey = expControls[i - 1].Param;
-
-                            if (!mappings.ContainsKey(lastExpressionKey)) {
-                                Trace.TraceWarning("Facial expression key {0} is not found (at time {1}), using default emotion instead.", expControls[i - 1].Param, (float)expControls[i - 1].AbsoluteTime);
-
-                                lastExpressionKey = 0;
-                            }
-
-                            var expectedTransitionStartTime = currentTime - FacialExpressionTransitionTime;
-
-                            foreach (var kv in mappings[lastExpressionKey]) {
-                                var morphName = kv.Key;
-
-                                if (EyesFilteredMorphs.Contains(morphName)) {
-                                    continue;
-                                }
-
-                                if (EyesAffectedMorphs.Contains(morphName) && !areEyesOpen) {
-                                    continue;
-                                }
-
-                                // So... do we have to "restore" some morphs after blinking? I think not. Otherwise it will become very strange.
-                                frameList.Add(CreateFacialFrame(expectedTransitionStartTime, morphName, kv.Value));
-                            }
+                        var eye = EyesAffectedMorphs.Contains(kv.Key);
+                        if (expressionChanged || eye) {
+                            var start = eye && blinkChanged ? blinkStart : expressionStart;
+                            frameList.Add(CreateFacialFrame(start, kv.Key, eye && previous.EyeClosed ? 0 : kv.Value));
                         }
                     }
                 }
+
+                // Explicit zeros prevent a wink interpolating through a blink. Cross-fade both
+                // eyelid shapes on the same frames so the lid cannot be closed twice.
+                frameList.Add(CreateFacialFrame(time, "E_metoji_r", exp.EyeClosed ? 1 : 0));
+                frameList.Add(CreateFacialFrame(time, "E_metoji_l", exp.EyeClosed ? 1 : 0));
+                foreach (var kv in values) {
+                    if (!EyesFilteredMorphs.Contains(kv.Key)) {
+                        var suppress = exp.EyeClosed && EyesAffectedMorphs.Contains(kv.Key);
+                        frameList.Add(CreateFacialFrame(time, kv.Key, suppress ? 0 : kv.Value));
+                    }
+                }
+
+                previous = exp;
+                previousValues = values;
             }
 
-            return frameList.ToArray();
+            return UniqueFacialFrames(frameList);
+        }
+
+        // Adjacent syllables can set two different weights for one key at the same frame.
+        private static VmdFacialFrame[] UniqueFacialFrames(List<VmdFacialFrame> frames) {
+            return frames.GroupBy(f => (f.FacialExpressionName, f.FrameIndex))
+                .Select(g => g.Last()).OrderBy(f => f.FrameIndex).ToArray();
         }
 
         [NotNull]
@@ -484,6 +444,11 @@ namespace OpenMLTD.MillionDance.Core {
 
             // アライブファクター (alivef) idol 1 at frame 6207 @60fps, pronouncing "す"
             Control3 = 57,
+
+            // s03tmg also uses 58 and 59 between vowel keys. Treat these like other transition cues.
+            Control4 = 58,
+
+            Control5 = 59,
 
         }
 

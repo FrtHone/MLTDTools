@@ -550,7 +550,7 @@
             this.chkOptImportPhysics.Name = "chkOptImportPhysics";
             this.chkOptImportPhysics.Size = new System.Drawing.Size(161, 17);
             this.chkOptImportPhysics.TabIndex = 21;
-            this.chkOptImportPhysics.Text = "Import physics (experimental)";
+            this.chkOptImportPhysics.Text = "Import physics (hair, skirt, etc.)";
             this.chkOptImportPhysics.UseVisualStyleBackColor = true;
             // 
             // chkOptTranslateFacialExpressionNames
@@ -1332,7 +1332,7 @@
             this.MaximizeBox = false;
             this.Name = "FMain";
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
-            this.Text = "MillionDance";
+            this.Text = "MillionDance - PMX Physics 2";
             this.groupBox1.ResumeLayout(false);
             this.groupBox1.PerformLayout();
             this.groupBox2.ResumeLayout(false);

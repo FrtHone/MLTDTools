@@ -270,7 +270,7 @@ namespace OpenMLTD.MillionDance {
                     if (baseScenario.HasFormationChangeEvents()) {
                         formationInfo = baseScenario;
                     } else {
-                        Log("Main scenario object does not contain facial expressions. Trying with landscape and portrait.");
+                        Log("Main scenario object does not contain formation info. Trying with landscape and portrait.");
 
                         if (landscapeScenario.HasFormationChangeEvents()) {
                             Log("Using formation info from landscape.");
@@ -296,6 +296,18 @@ namespace OpenMLTD.MillionDance {
 
                     if (p.GenerateLipSync) {
                         lipSyncInfo = baseScenario;
+                        if (!baseScenario.HasLipSyncEvents()) {
+                            // Newer bundles can put both the lip cues and singing flags in the view-specific scenario.
+                            var portraitFirst = p.PreferredFacialExpressionSource == MainWorkerInputParams.FallbackFacialExpressionSource.Portrait;
+                            var first = portraitFirst ? portraitScenario : landscapeScenario;
+                            var second = portraitFirst ? landscapeScenario : portraitScenario;
+                            lipSyncInfo = first.HasLipSyncEvents() ? first : second.HasLipSyncEvents() ? second : null;
+                            if (lipSyncInfo == null) {
+                                Log("No scenario object contains lip sync. Writing an empty lip track.");
+                            } else {
+                                Log(lipSyncInfo == landscapeScenario ? "Using lip sync: landscape." : "Using lip sync: portrait.");
+                            }
+                        }
                     } else {
                         lipSyncInfo = null;
                     }

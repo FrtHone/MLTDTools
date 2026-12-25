@@ -1,0 +1,254 @@
+diff --git a/AssetStudio/AssetsManager.cs b/AssetStudio/AssetsManager.cs
+index 4c25ab0..f6453ac 100644
+--- a/AssetStudio/AssetsManager.cs
++++ b/AssetStudio/AssetsManager.cs
+@@ -1,5 +1,6 @@
+ ﻿using System;
+ using System.Collections.Generic;
++using System.Diagnostics;
+ using System.IO;
+ using System.Linq;
+ using static AssetStudio.ImportHelper;
+@@ -136,9 +137,9 @@ namespace AssetStudio
+                     assetsFileList.Add(assetsFile);
+                     assetsFileListHash.Add(assetsFile.fileName);
+                 }
+-                catch
++                catch (Exception e)
+                 {
+-                    //Logger.Error($"Unable to load assets file {fileName} from {Path.GetFileName(originalPath)}");
++                    Trace.WriteLine($"Cannot read {fileName} from {Path.GetFileName(originalPath)}: {e.Message}");
+                     resourceFileReaders.Add(fileName, reader);
+                 }
+             }
+@@ -165,14 +166,9 @@ namespace AssetStudio
+                     }
+                 }
+             }
+-            catch
++            catch (Exception e)
+             {
+-                /*var str = $"Unable to load bundle file {fileName}";
+-                if (parentPath != null)
+-                {
+-                    str += $" from {Path.GetFileName(parentPath)}";
+-                }
+-                Logger.Error(str);*/
++                Trace.WriteLine($"Cannot read bundle {fileName}: {e.Message}");
+             }
+             finally
+             {
+@@ -310,7 +306,9 @@ namespace AssetStudio
+                                 obj = new RectTransform(objectReader);
+                                 break;
+                             case ClassIDType.Shader:
+-                                obj = new Shader(objectReader);
++                                // New shader programs have a different layout. MillionDance uses
++                                // material properties only, so retain these as opaque objects.
++                                obj = objectReader.version[0] >= 2021 ? new Object(objectReader) : new Shader(objectReader);
+                                 break;
+                             case ClassIDType.SkinnedMeshRenderer:
+                                 obj = new SkinnedMeshRenderer(objectReader);
+@@ -341,13 +339,7 @@ namespace AssetStudio
+                     }
+                     catch (Exception e)
+                     {
+-                        /*var sb = new StringBuilder();
+-                        sb.AppendLine("Unable to load object")
+-                            .AppendLine($"Assets {assetsFile.fileName}")
+-                            .AppendLine($"Type {objectReader.type}")
+-                            .AppendLine($"PathID {objectInfo.m_PathID}")
+-                            .Append(e);
+-                        Logger.Error(sb.ToString());*/
++                        Trace.WriteLine($"Cannot read {objectReader.type} ({objectInfo.m_PathID}) in {assetsFile.fileName}: {e.Message}");
+                     }
+ 
+                     Progress.Report(++i, progressCount);
+diff --git a/AssetStudio/BundleFile.cs b/AssetStudio/BundleFile.cs
+index 18e41a9..520e103 100644
+--- a/AssetStudio/BundleFile.cs
++++ b/AssetStudio/BundleFile.cs
+@@ -200,6 +200,10 @@ namespace AssetStudio
+         private void ReadBlocksInfoAndDirectory(EndianBinaryReader reader)
+         {
+             byte[] blocksInfoBytes;
++            if (m_Header.version >= 7)
++            {
++                reader.AlignStream(16);
++            }
+             if ((m_Header.flags & 0x80) != 0) //kArchiveBlocksInfoAtTheEnd
+             {
+                 var position = reader.Position;
+@@ -209,10 +213,6 @@ namespace AssetStudio
+             }
+             else //0x40 kArchiveBlocksAndDirectoryInfoCombined
+             {
+-                if (m_Header.version >= 7)
+-                {
+-                    reader.AlignStream(16);
+-                }
+                 blocksInfoBytes = reader.ReadBytes((int)m_Header.compressedBlocksInfoSize);
+             }
+             var blocksInfoCompressedStream = new MemoryStream(blocksInfoBytes);
+@@ -274,6 +274,11 @@ namespace AssetStudio
+ 
+         private void ReadBlocks(EndianBinaryReader reader, Stream blocksStream)
+         {
++            // UnityFS can pad the start of the block data independently of the header.
++            if ((m_Header.flags & 0x200) != 0) // BlockInfoNeedPaddingAtStart
++            {
++                reader.AlignStream(16);
++            }
+             foreach (var blockInfo in m_BlocksInfo)
+             {
+                 switch (blockInfo.flags & 0x3F) //kStorageBlockCompressionTypeMask
+diff --git a/AssetStudio/Classes/Material.cs b/AssetStudio/Classes/Material.cs
+index abc689c..4b9b3fe 100644
+--- a/AssetStudio/Classes/Material.cs
++++ b/AssetStudio/Classes/Material.cs
+@@ -19,6 +19,7 @@ namespace AssetStudio
+     public class UnityPropertySheet
+     {
+         public KeyValuePair<string, UnityTexEnv>[] m_TexEnvs;
++        public KeyValuePair<string, int>[] m_Ints;
+         public KeyValuePair<string, float>[] m_Floats;
+         public KeyValuePair<string, Color>[] m_Colors;
+ 
+@@ -31,6 +32,15 @@ namespace AssetStudio
+                 m_TexEnvs[i] = new KeyValuePair<string, UnityTexEnv>(reader.ReadAlignedString(), new UnityTexEnv(reader));
+             }
+ 
++            if (reader.version[0] >= 2021)
++            {
++                m_Ints = new KeyValuePair<string, int>[reader.ReadInt32()];
++                for (int i = 0; i < m_Ints.Length; i++)
++                {
++                    m_Ints[i] = new KeyValuePair<string, int>(reader.ReadAlignedString(), reader.ReadInt32());
++                }
++            }
++
+             int m_FloatsSize = reader.ReadInt32();
+             m_Floats = new KeyValuePair<string, float>[m_FloatsSize];
+             for (int i = 0; i < m_FloatsSize; i++)
+@@ -63,7 +73,19 @@ namespace AssetStudio
+ 
+             if (version[0] >= 5) //5.0 and up
+             {
+-                var m_ShaderKeywords = reader.ReadAlignedString();
++                // Use the type tree if available, as the keyword layout varies across 2021 releases.
++                bool splitKeywords = serializedType?.m_Nodes != null
++                    ? HasStructMember("m_ValidKeywords")
++                    : version[0] > 2021 || (version[0] == 2021 && version[1] >= 3);
++                if (splitKeywords)
++                {
++                    reader.ReadStringArray(); // m_ValidKeywords
++                    reader.ReadStringArray(); // m_InvalidKeywords
++                }
++                else
++                {
++                    reader.ReadAlignedString(); // m_ShaderKeywords
++                }
+                 var m_LightmapFlags = reader.ReadUInt32();
+             }
+ 
+diff --git a/AssetStudio/Classes/Mesh.cs b/AssetStudio/Classes/Mesh.cs
+index 52460fb..03ecfe1 100644
+--- a/AssetStudio/Classes/Mesh.cs
++++ b/AssetStudio/Classes/Mesh.cs
+@@ -804,8 +804,14 @@ namespace AssetStudio
+                                     {
+                                         InitMSkin();
+                                     }
++                                    // Rigidly skinned meshes can omit the blend-weight channel.
++                                    bool implicitWeight = m_Channel.dimension == 1 && m_VertexData.m_Channels[12].dimension == 0;
+                                     for (int i = 0; i < m_VertexCount; i++)
+                                     {
++                                        if (implicitWeight)
++                                        {
++                                            m_Skin[i].weight[0] = 1f;
++                                        }
+                                         for (int j = 0; j < m_Channel.dimension; j++)
+                                         {
+                                             m_Skin[i].boneIndex[j] = componentsIntArray[i * m_Channel.dimension + j];
+diff --git a/AssetStudio/Classes/Renderer.cs b/AssetStudio/Classes/Renderer.cs
+index c964e8a..af59db4 100644
+--- a/AssetStudio/Classes/Renderer.cs
++++ b/AssetStudio/Classes/Renderer.cs
+@@ -43,6 +43,10 @@ namespace AssetStudio
+                     {
+                         var m_DynamicOccludee = reader.ReadByte();
+                     }
++                    if (version[0] >= 2021)
++                    {
++                        reader.ReadByte(); // m_StaticShadowCaster
++                    }
+                     var m_MotionVectors = reader.ReadByte();
+                     var m_LightProbeUsage = reader.ReadByte();
+                     var m_ReflectionProbeUsage = reader.ReadByte();
+@@ -50,6 +54,10 @@ namespace AssetStudio
+                     {
+                         var m_RayTracingMode = reader.ReadByte();
+                     }
++                    if (version[0] >= 2020)
++                    {
++                        reader.ReadByte(); // m_RayTraceProcedural
++                    }
+                     reader.AlignStream();
+                 }
+                 else
+diff --git a/AssetStudio/Classes/Texture2D.cs b/AssetStudio/Classes/Texture2D.cs
+index 8e334b1..46b6323 100644
+--- a/AssetStudio/Classes/Texture2D.cs
++++ b/AssetStudio/Classes/Texture2D.cs
+@@ -4,13 +4,14 @@ namespace AssetStudio
+ {
+     public class StreamingInfo
+     {
+-        public uint offset;
++        public long offset;
+         public uint size;
+         public string path;
+ 
+         public StreamingInfo(ObjectReader reader)
+         {
+-            offset = reader.ReadUInt32();
++            // StreamingInfo is shared with Mesh. Unity 2020 widened just the offset.
++            offset = reader.version[0] >= 2020 ? checked((long)reader.ReadUInt64()) : reader.ReadUInt32();
+             size = reader.ReadUInt32();
+             path = reader.ReadAlignedString();
+         }
+@@ -59,6 +60,10 @@ namespace AssetStudio
+             m_Width = reader.ReadInt32();
+             m_Height = reader.ReadInt32();
+             var m_CompleteImageSize = reader.ReadInt32();
++            if (version[0] >= 2020)
++            {
++                reader.ReadInt32(); // m_MipsStripped
++            }
+             m_TextureFormat = (TextureFormat)reader.ReadInt32();
+             if (version[0] < 5 || (version[0] == 5 && version[1] < 2)) //5.2 down
+             {
+@@ -69,8 +74,8 @@ namespace AssetStudio
+                 m_MipCount = reader.ReadInt32();
+             }
+             var m_IsReadable = reader.ReadBoolean(); //2.6.0 and up
+-            var m_ReadAllowed = reader.ReadBoolean(); //3.0.0 - 5.4
+-            //bool m_StreamingMipmaps 2018.2 and up
++            // The other flags (including m_IsPreProcessed and m_StreamingMipmaps)
++            // occupy the remaining bytes of this aligned word.
+             reader.AlignStream();
+             if (version[0] > 2018 || (version[0] == 2018 && version[1] >= 2)) //2018.2 and up
+             {
+@@ -87,6 +92,12 @@ namespace AssetStudio
+             {
+                 var m_ColorSpace = reader.ReadInt32();
+             }
++            if (version[0] > 2020 || (version[0] == 2020 && version[1] >= 2))
++            {
++                var platformBlobSize = reader.ReadUInt32();
++                reader.Position += platformBlobSize;
++                reader.AlignStream();
++            }
+             var image_data_size = reader.ReadInt32();
+             if (image_data_size == 0 && ((version[0] == 5 && version[1] >= 3) || version[0] > 5))//5.3.0 and up
+             {

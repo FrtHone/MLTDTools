@@ -1,0 +1,19 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Keep framework references. Resolve project and NuGet assemblies from
+       the matching x86 release, including the dynamic texture decoder. -->
+  <ItemGroup>
+    <ProjectReference Remove="@(ProjectReference)" />
+    <Reference Remove="@(Reference->HasMetadata('HintPath'))" />
+    <_ReleaseDependency Include="AssetStudio.dll;AssetStudioUtility.dll;AssetStudio.Extended.dll;
+        AssetStudio.Extended.CompositeModels.dll;AssetStudio.Extended.MonoBehaviours.dll;
+        Imas.Data.Serialized.dll;MiriTore.Common.dll;TDFacial.exe;Texture2DDecoder.dll;
+        JetBrains.Annotations.dll;LruCacheNet.dll;Newtonsoft.Json.dll;OpenTK.dll" />
+    <Reference Include="@(_ReleaseDependency->'$(MillionDanceDeps)\%(Identity)')">
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CheckMillionDanceDependencies" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(MillionDanceDeps)\%(_ReleaseDependency.Identity)')"
+           Text="Missing release dependency $(MillionDanceDeps)\%(_ReleaseDependency.Identity)" />
+  </Target>
+</Project>

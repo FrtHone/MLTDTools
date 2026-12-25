@@ -4,6 +4,16 @@ using JetBrains.Annotations;
 namespace OpenMLTD.MillionDance.Entities.Extensions {
     internal static class ScenarioObjectExtensions {
 
+        public static bool HasLipSyncEvents([NotNull] this ScenarioObject scrobj) {
+            foreach (var obj in scrobj.Scenario) {
+                if (obj.Type == ScenarioDataType.LipSync) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public static bool HasFacialExpressionEvents([NotNull] this ScenarioObject scrobj) {
             foreach (var obj in scrobj.Scenario) {
                 if (obj.Type == ScenarioDataType.FacialExpression) {
