@@ -559,7 +559,9 @@ namespace OpenMLTD.MillionDance.Core.IO {
                     }
 
                     var raw = textAsset.m_Script;
-                    var str = Encoding.UTF8.GetString(raw);
+                    // Some sway TextAssets start with a UTF-8 BOM. GetString keeps
+                    // it as a character, which would change the first key ("Top").
+                    var str = Encoding.UTF8.GetString(raw).TrimStart('\uFEFF');
 
                     str = ReplaceNewLine.Replace(str, "\n");
 

@@ -31,6 +31,31 @@
 
 裙子正面穿腿时，先试 SkirtFront。两侧太窄时试 SkirtWide。后发碰背时试 HairBack，碰肩时试 HairLift，头发靠身体过近时试 HairOut。每次只改一项，从 0.1 开始。在问题帧前后各约 5 帧插入 0 值，在问题帧插入调整值，就能让修正只影响附近几帧。每套模型有权重的部位才会生成相应调节项。
 
+## 004yuk 和 s03yuk
+
+~~~powershell
+.\MillionDance-Blender-v2\Export-Blender.cmd .\pack\yuk .\004yuk_155cm_s03yuk.blend -Height 155 -Song s03yuk
+~~~
+
+普通段落的口型在约 108.96 秒闭合。约 120.11 秒的两条口型分别属于不同的特殊演出。旧版会把它们一起读入，随后报错 `Cannot find the next active lip sync frame`。请更新 `bin\MillionDance.exe`。新版按演出分支选择口型、唱歌开关与表情。若选中的演出以元音结束且没有闭口指令，最后一个元音会在 0.1 秒内收回。
+
+要逐帧验证这组工程，可运行以下命令，检查最后一个普通口型是否保留以及第 3269 帧至片尾是否保持闭口。
+
+~~~powershell
+& 'C:\Program Files\Blender Foundation\Blender 4.5\blender.exe' -b --factory-startup .\004yuk_155cm_s03yuk.blend --python-exit-code 1 -P .\MillionDance-Blender-v2\verify_blend.py -- 155 --s03yuk
+~~~
+
+## 043nor 和 Unity 6 模型
+
+043nor 的 ss013 头身包来自 Unity 6000.2.6f2，动作来自 Unity 2021.3.36f1。请同时更新 `bin\AssetStudio.dll` 和 `bin\MillionDance.exe`。如果只更新读取库，头部摆动配置开头的 UTF-8 字节顺序标记仍可能引发 `Key ... Top` 错误。
+
+~~~powershell
+.\MillionDance-Blender-v2\Export-Blender.cmd .\pack\motion3 .\043nor_164cm_s03nor.blend -Height 164 -Song s03nor
+.\MillionDance-Blender-v2\Export-Blender.cmd .\pack\motion3 .\043nor_164cm.blend -Height 164 -ModelOnly
+~~~
+
+s03nor 的默认相机只有一段连续运镜。工程打开时停在角色入镜后的预览帧，按 Shift + 左方向键可回到第 1 帧。开头是舞台空镜。第 530 帧可看全身，第 2680 帧可检查眼镜和表情。该造型为短发和裤装，未额外生成发辫或裙摆跟随。缺少映射的表情编号 8、4、6 使用默认表情。
+
 ## 039kon 和同一目录中的多套动作
 
 在包含 pack 和 MillionDance-Blender-v2 的目录运行。039 是角色编号，kon 是名字。身体文件是 cb_ex017_a.unity3d，头部文件是 ch_ex017_039kon.unity3d。两套动作共用这一对模型。
@@ -83,3 +108,5 @@ git apply ..\MillionDance-Blender-v2\Source\milliondance-blender.patch
 ~~~powershell
 & 'C:\Program Files\Blender Foundation\Blender 4.5\blender.exe' -b --factory-startup .\my_dance.blend --python-exit-code 1 -P .\MillionDance-Blender-v2\verify_blend.py -- 160
 ~~~
+
+对刚导出的 043nor / s03nor 工程，改用上述命令中的文件名 `043nor_164cm_s03nor.blend` 和参数 `-- 164 --s03nor`，检查初始构图、动画轨道、几何、口型、眼睑和相机。

@@ -113,22 +113,30 @@ def main(args):
         # An establishing shot can be empty when no stage is supplied.
         from bpy_extras.object_utils import world_to_camera_view
         scene.frame_set(1)
-        def in_frame():
+        def visible(point):
+            screen = world_to_camera_view(scene, camera, point)
+            return screen.z > 0 and .12 < screen.x < .88 and .12 < screen.y < .88
+
+        def in_frame(prefer_head=False):
+            head = rig.pose.bones.get('頭')
+            if prefer_head and head is not None:
+                return visible(head.head) and visible(head.tail)
             focus = Vector((0, 0, args.height / 200))
             if 'センター' in rig.pose.bones:
                 focus += rig.pose.bones['センター'].head
-            for point in [focus] + ([rig.pose.bones['頭'].head] if '頭' in rig.pose.bones else []):
-                screen = world_to_camera_view(scene, camera, point)
-                if screen.z > 0 and .12 < screen.x < .88 and .12 < screen.y < .88:
-                    return True
-            return False
+            return visible(focus) or (head is not None and visible(head.head))
 
         if not in_frame():
             # Some long opening shots pan onto the dancer well before the cut.
-            start = min((m.frame for m in scene.timeline_markers if m.frame > 1), default=1)
-            for frame in range(1 + scene.render.fps, min(start, 1 + scene.render.fps * 8), scene.render.fps):
+            # A continuous shot has no next cut. Look for a framed head during
+            # the opening pan, keeping the full animation and frame 1 fallback.
+            cut = min((m.frame for m in scene.timeline_markers if m.frame > 1), default=None)
+            start = cut or 1
+            fps = scene.render.fps
+            stop = min(cut or end + 1, 1 + fps * (8 if cut else 12))
+            for frame in range(1 + fps, stop, fps):
                 scene.frame_set(frame)
-                if in_frame():
+                if in_frame(prefer_head=cut is None):
                     start = frame
                     break
     scene.frame_start = 1

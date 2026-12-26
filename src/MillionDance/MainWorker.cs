@@ -296,12 +296,12 @@ namespace OpenMLTD.MillionDance {
 
                     if (p.GenerateLipSync) {
                         lipSyncInfo = baseScenario;
-                        if (!baseScenario.HasLipSyncEvents()) {
+                        if (!baseScenario.HasLipSyncEvents(p.AppealType)) {
                             // Newer bundles can put both the lip cues and singing flags in the view-specific scenario.
                             var portraitFirst = p.PreferredFacialExpressionSource == MainWorkerInputParams.FallbackFacialExpressionSource.Portrait;
                             var first = portraitFirst ? portraitScenario : landscapeScenario;
                             var second = portraitFirst ? landscapeScenario : portraitScenario;
-                            lipSyncInfo = first.HasLipSyncEvents() ? first : second.HasLipSyncEvents() ? second : null;
+                            lipSyncInfo = first.HasLipSyncEvents(p.AppealType) ? first : second.HasLipSyncEvents(p.AppealType) ? second : null;
                             if (lipSyncInfo == null) {
                                 Log("No scenario object contains lip sync. Writing an empty lip track.");
                             } else {
@@ -313,7 +313,7 @@ namespace OpenMLTD.MillionDance {
                     }
 
                     if (p.GenerateFacialExpressions) {
-                        if (baseScenario.HasFacialExpressionEvents()) {
+                        if (baseScenario.HasFacialExpressionEvents(p.AppealType, p.FormationNumber)) {
                             facialExprInfo = baseScenario;
                         } else {
                             Log("Main scenario object does not contain facial expressions. Trying with landscape and portrait.");
@@ -322,10 +322,10 @@ namespace OpenMLTD.MillionDance {
 
                             switch (p.PreferredFacialExpressionSource) {
                                 case MainWorkerInputParams.FallbackFacialExpressionSource.Landscape: {
-                                    if (landscapeScenario.HasFacialExpressionEvents()) {
+                                    if (landscapeScenario.HasFacialExpressionEvents(p.AppealType, p.FormationNumber)) {
                                         facialExprInfo = landscapeScenario;
                                         Log("Using facial expressions: landscape.");
-                                    } else if (portraitScenario.HasFacialExpressionEvents()) {
+                                    } else if (portraitScenario.HasFacialExpressionEvents(p.AppealType, p.FormationNumber)) {
                                         Log("Facial expressions are not found in landscape, but found in portrait. Use portrait instead.");
                                         facialExprInfo = portraitScenario;
                                     } else {
@@ -337,10 +337,10 @@ namespace OpenMLTD.MillionDance {
                                     break;
                                 }
                                 case MainWorkerInputParams.FallbackFacialExpressionSource.Portrait:
-                                    if (portraitScenario.HasFacialExpressionEvents()) {
+                                    if (portraitScenario.HasFacialExpressionEvents(p.AppealType, p.FormationNumber)) {
                                         facialExprInfo = portraitScenario;
                                         Log("Using facial expressions: portrait.");
-                                    } else if (landscapeScenario.HasFacialExpressionEvents()) {
+                                    } else if (landscapeScenario.HasFacialExpressionEvents(p.AppealType, p.FormationNumber)) {
                                         Log("Facial expressions are not found in portrait, but found in landscape. Use landscape instead.");
                                         facialExprInfo = landscapeScenario;
                                     } else {
@@ -528,7 +528,7 @@ namespace OpenMLTD.MillionDance {
                             ProcessLightFrames = false
                         };
 
-                        var lipVmd = creator.CreateLipSync(lipSyncInfo, p.FormationNumber, p.IgnoreSingControl);
+                        var lipVmd = creator.CreateLipSync(lipSyncInfo, p.FormationNumber, p.IgnoreSingControl, p.AppealType);
 
                         Log("Saving lip sync...");
 
@@ -547,7 +547,7 @@ namespace OpenMLTD.MillionDance {
                             ProcessLightFrames = false
                         };
 
-                        var facialVmd = creator.CreateFacialExpressions(facialExprInfo, p.FormationNumber);
+                        var facialVmd = creator.CreateFacialExpressions(facialExprInfo, p.FormationNumber, p.AppealType);
 
                         Log("Saving facial expressions...");
 

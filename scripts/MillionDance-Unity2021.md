@@ -1,4 +1,4 @@
-# MillionDance 的 Unity 2020 和 2021 模型读取修复
+# MillionDance 的 Unity 2020、2021 和 Unity 6 模型读取修复
 
 本文记录单独替换 [MLTDTools v0.3.0](https://github.com/OpenMLTD/MLTDTools/releases/tag/v0.3.0) 中 `AssetStudio.dll` 的读取测试。完整的 Blender 发布包还重建了 `MillionDance.exe`，包含物理、表情和头饰等修复。上游 v0.3.0 和 MLTDTools 的 `e2ba4cc` 都指向 [hozuki/AssetStudio 的 e81c66b](https://github.com/hozuki/AssetStudio/tree/e81c66b7a8bd48d97c76f8b25ee72cd9d6f33ee3)。读取补丁保存在 `scripts/assetstudio-unity2021.patch`。
 
@@ -42,3 +42,11 @@ $samples = (Get-ChildItem ..\pack -Recurse -File -Filter *.unity3d | Where-Objec
 039kon 的 `cb_ex017_a` 和 `ch_ex017_039kon` 合计包含 10 个 Shader。早期补丁只对 Unity 2021 及以后版本跳过着色器程序的解析，处理这组 Unity 2020 模型时曾出现整数溢出、内存分配异常和读取越界。修复后身体包保留了 304 个对象，头部包保留了 96 个对象，数量均与文件索引相符。四组模型（004yuk、051tmg、039kon、032emi）的八个头身包均通过读取测试。
 
 使用 143 cm 身高分别搭配 s02kon（Unity 2018.4.12f1）和 s03kon（Unity 2021.3.21f1）导出。每组的模型、14 张贴图、三个 VMD 和相机 JSON 与修复前成功输出的文件逐字节一致，日志中不再出现 Shader 读取错误。表情映射表缺少的编号仍由 MillionDance 单独处理。
+
+### Unity 6000.2.6f2 和 043nor
+
+ss013 的头身包带有序列化字段表（TypeTree）。按字段表读取新增的光线追踪、剔除和网格 LOD 字段后，材质数组长度在对象偏移 80。旧版在偏移 68 把浮点数 1.0 的位模式当成 1,065,353,216 个材质，导致内存分配失败。现在还会在分配材质、骨骼和形态权重数组前核对对象剩余字节。另按字段表处理贴图回退字段、mipmap 分组名与网格碰撞烘焙选项。未验证剥离字段表的 Unity 6 文件。
+
+此样本还需要重新编译 MillionDance.exe。读取头部 `_sway` 文本时去除开头的 UTF-8 BOM，避免把它当成键名 `Top` 的一部分。输入文件无需改动。
+
+在 164 cm 下，身体网格有 6,258 个顶点和 8 个材质槽，头部 5 个网格合计 3,070 个顶点和 7 个材质槽。五组模型的 10 个头身包均通过读取检查。对 004yuk、032emi、051tmg 和 039kon 重新导出，PMX 和贴图与 Blender v2.0.0 逐字节一致。

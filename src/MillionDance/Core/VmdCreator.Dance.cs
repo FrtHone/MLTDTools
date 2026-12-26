@@ -398,7 +398,7 @@ namespace OpenMLTD.MillionDance.Core {
 
                     // Layer=0: applied to all appeal variants (including no appeal)
                     // Layer>0: applied to that appeal only
-                    if (ev.Layer == 0 || ev.Layer == (int)appealType) {
+                    if (ev.IsForAppeal(appealType)) {
                         var formations = ev.Formation;
                         Debug.Assert(formations != null && formations.Length > 0);
 

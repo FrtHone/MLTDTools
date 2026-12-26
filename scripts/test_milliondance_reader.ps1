@@ -44,6 +44,9 @@ foreach ($path in $Bundles) {
             if (!$renderer -or !$mesh.m_SubMeshes.Length -or $renderer.m_Materials.Length -lt $mesh.m_SubMeshes.Length) {
                 throw "Missing renderer or material slots for $($mesh.m_Name) in $file"
             }
+            if ($renderer.m_Bones.Length -ne $mesh.m_BindPose.Length) {
+                throw "Renderer bone count differs from bind pose count for $($mesh.m_Name) in $file"
+            }
             foreach ($pointer in $renderer.m_Materials) {
                 $material = $null
                 if (!$pointer.TryGet([ref]$material)) { throw "Unresolved material in $file" }
@@ -51,6 +54,10 @@ foreach ($path in $Bundles) {
                 $texture = $null
                 if (!$main -or !$main.Value.m_Texture.TryGet([ref]$texture) -or !($texture -is [AssetStudio.Texture2D])) {
                     throw "Missing main texture for $($material.m_Name) in $file"
+                }
+                if ($texture.m_Width -le 0 -or $texture.m_Height -le 0 -or
+                    ![Enum]::IsDefined([AssetStudio.TextureFormat], $texture.m_TextureFormat)) {
+                    throw "Invalid main texture dimensions or format for $($texture.m_Name) in $file"
                 }
                 $data = $texture.image_data.GetData()
                 if (!$data.Length -or ($texture.m_StreamData -and $data.Length -ne $texture.m_StreamData.size)) {

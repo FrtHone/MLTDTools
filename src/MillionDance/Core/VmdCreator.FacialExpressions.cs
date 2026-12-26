@@ -1,24 +1,23 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Imas.Data.Serialized;
 using JetBrains.Annotations;
 using OpenMLTD.MillionDance.Entities.Vmd;
-using OpenMLTD.MillionDance.Extensions;
+using OpenMLTD.MillionDance.Entities.Extensions;
 using OpenMLTD.MillionDance.Utilities;
 
 namespace OpenMLTD.MillionDance.Core {
     partial class VmdCreator {
 
         [NotNull]
-        public VmdMotion CreateLipSync([CanBeNull] ScenarioObject baseScenario, int formationNumber, bool ignoreSingControl) {
+        public VmdMotion CreateLipSync([CanBeNull] ScenarioObject baseScenario, int formationNumber, bool ignoreSingControl, AppealType appealType) {
             VmdFacialFrame[] frames;
 
             if (ProcessFacialFrames && baseScenario != null) {
-                frames = CreateLipSyncFrames(baseScenario, formationNumber, ignoreSingControl);
+                frames = CreateLipSyncFrames(baseScenario, formationNumber, ignoreSingControl, appealType);
             } else {
                 frames = null;
             }
@@ -27,11 +26,11 @@ namespace OpenMLTD.MillionDance.Core {
         }
 
         [NotNull]
-        public VmdMotion CreateFacialExpressions([CanBeNull] ScenarioObject facialExpr, int formationNumber) {
+        public VmdMotion CreateFacialExpressions([CanBeNull] ScenarioObject facialExpr, int formationNumber, AppealType appealType) {
             VmdFacialFrame[] frames;
 
             if (ProcessFacialFrames && facialExpr != null) {
-                frames = CreateFacialExpressionFrames(facialExpr, formationNumber);
+                frames = CreateFacialExpressionFrames(facialExpr, formationNumber, appealType);
             } else {
                 frames = null;
             }
@@ -40,155 +39,72 @@ namespace OpenMLTD.MillionDance.Core {
         }
 
         [NotNull, ItemNotNull]
-        private VmdFacialFrame[] CreateLipSyncFrames([NotNull] ScenarioObject lipSync, int formationNumber, bool ignoreSingControl) {
+        private VmdFacialFrame[] CreateLipSyncFrames([NotNull] ScenarioObject lipSync, int formationNumber, bool ignoreSingControl, AppealType appealType) {
             var frameList = new List<VmdFacialFrame>();
 
-            var lipSyncControls = lipSync.Scenario.WhereToArray(s => s.Type == ScenarioDataType.LipSync);
-
-            EventScenarioData[] singControls;
-            double[] singControlTimes;
-
-            if (ignoreSingControl) {
-                singControls = Array.Empty<EventScenarioData>();
-                singControlTimes = Array.Empty<double>();
-            } else {
-                var singControlList = lipSync.Scenario.WhereToList(s => s.Type == ScenarioDataType.SingControl);
-
-                // Make sure the events are sorted.
-                singControlList.Sort((s1, s2) => s1.AbsoluteTime.CompareTo(s2.AbsoluteTime));
-
-                singControls = singControlList.ToArray();
-                singControlTimes = singControls.SelectToArray(s => s.AbsoluteTime);
+            // Select the route before looking up neighbouring mouth shapes. An
+            // alternate ending can contain a vowel well after the normal close.
+            var cues = lipSync.Scenario.Where(s => s.IsForAppeal(appealType)).ToArray();
+            var lipSyncControls = OrderedControls(cues.Where(s => s.Type == ScenarioDataType.LipSync &&
+                s.AbsoluteTime >= 0 && DoesLipCodeInfluenceLipMorph((LipCode)s.Param)));
+            if (lipSyncControls.Length == 0) {
+                return Array.Empty<VmdFacialFrame>();
             }
 
-            Trace.Assert(lipSyncControls.Length > 0, "Lip-sync controls should exist.");
-            Trace.Assert(lipSyncControls[0].Param == (int)LipCode.Closed, "The first control op should be 54.");
-            Trace.Assert(lipSyncControls[lipSyncControls.Length - 1].Param == (int)LipCode.Closed, "The last control op should be 54.");
+            var singControls = ignoreSingControl ? Array.Empty<EventScenarioData>()
+                : OrderedControls(cues.Where(s => s.Type == ScenarioDataType.SingControl));
+            var singControlTimes = singControls.Select(s => s.AbsoluteTime).ToArray();
 
-            var lastFrameTime = float.NaN;
+            if (lipSyncControls[0].AbsoluteTime > 0) {
+                AddSilenceFrame(frameList, 0);
+            }
 
             for (var i = 0; i < lipSyncControls.Length; i++) {
                 var sync = lipSyncControls[i];
-
-                Debug.Assert(sync != null, nameof(sync) + " != null");
-
                 var currentTime = (float)sync.AbsoluteTime;
-
-                if (currentTime < 0) {
-                    // Some facial control frames have negative time (e.g. scrobj_s02ann), which eventually leads to negative frame indices when writing VMD file.
-                    // MMM interprets this as uint64 (read int32 -> convert to int64 -> unchecked convert to uint64), MMD interprets this as int32.
-                    // Both of them crash on negative frame indices. We have to avoid that.
+                var lipCode = (LipCode)sync.Param;
+                if (lipCode == LipCode.Closed || !IsSingingAt(singControls, singControlTimes, sync.AbsoluteTime, formationNumber)) {
+                    AddSilenceFrame(frameList, currentTime);
                     continue;
                 }
 
-                if (float.IsNaN(lastFrameTime) && !currentTime.Equals(0)) {
-                    // Manually insert a silence frame at the beginning.
-                    AddSilenceFrame(frameList, 0);
+                string morphName;
+                switch (lipCode) {
+                    case LipCode.A: morphName = "M_a"; break;
+                    case LipCode.I: morphName = "M_i"; break;
+                    case LipCode.U: morphName = "M_u"; break;
+                    case LipCode.E: morphName = "M_e"; break;
+                    case LipCode.O: morphName = "M_o"; break;
+                    case LipCode.N: morphName = "M_n"; break;
+                    default: throw new ArgumentOutOfRangeException(nameof(lipCode), lipCode, "Invalid lip code.");
                 }
 
-                var isSinging = IsSingingAt(singControls, singControlTimes, sync.AbsoluteTime, formationNumber);
-                var shouldUpdateLastFrameTime = true;
+                var prevTime = i == 0 ? 0f : (float)lipSyncControls[i - 1].AbsoluteTime;
+                frameList.Add(CreateFacialFrame(Math.Max(prevTime, currentTime - LipTransitionTime), morphName, 0));
+                frameList.Add(CreateFacialFrame(currentTime, morphName, 1));
 
-                if (isSinging) {
-                    var lipCode = (LipCode)sync.Param;
-
-                    switch (lipCode) {
-                        case LipCode.A:
-                        case LipCode.I:
-                        case LipCode.U:
-                        case LipCode.E:
-                        case LipCode.O:
-                        case LipCode.N: {
-                            // The whole song ends with a "mouse-closed" (54) op.
-                            Debug.Assert(i < lipSyncControls.Length - 1, "The song should end with control op 54 (mouse closed).");
-                            // The whole song starts with a "mouse-closed" (54) op.
-                            Debug.Assert(i > 0, "The song should start with control op 54 (mouse closed).");
-
-                            string morphName;
-
-                            switch (lipCode) {
-                                case LipCode.A:
-                                    morphName = "M_a";
-                                    break;
-                                case LipCode.I:
-                                    morphName = "M_i";
-                                    break;
-                                case LipCode.U:
-                                    morphName = "M_u";
-                                    break;
-                                case LipCode.E:
-                                    morphName = "M_e";
-                                    break;
-                                case LipCode.O:
-                                    morphName = "M_o";
-                                    break;
-                                case LipCode.N:
-                                    morphName = "M_n";
-                                    break;
-                                default:
-                                    throw new ArgumentOutOfRangeException(nameof(lipCode), lipCode, "Not possible.");
-                            }
-
-                            var prevFrame = FindPreviousActiveLipSyncFrame(lipSyncControls, i);
-
-                            if (prevFrame == null) {
-                                throw new KeyNotFoundException($"Cannot find the previous active lip sync frame of frame at {sync.AbsoluteTime.ToString(CultureInfo.InvariantCulture)}.");
-                            }
-
-                            var prevTime = (float)prevFrame.AbsoluteTime;
-
-                            if (currentTime - prevTime > LipTransitionTime) {
-                                frameList.Add(CreateFacialFrame(currentTime - LipTransitionTime, morphName, 0));
-                            } else {
-                                frameList.Add(CreateFacialFrame(prevTime, morphName, 0));
-                            }
-
-                            frameList.Add(CreateFacialFrame(currentTime, morphName, 1));
-
-                            var nextFrame = FindNextActiveLipSyncFrame(lipSyncControls, i);
-
-                            if (nextFrame == null) {
-                                throw new KeyNotFoundException($"Cannot find the next active lip sync frame of frame at {sync.AbsoluteTime.ToString(CultureInfo.InvariantCulture)}.");
-                            }
-
-                            var nextTime = (float)nextFrame.AbsoluteTime;
-
-                            if (nextTime - currentTime > LipTransitionTime) {
-                                frameList.Add(CreateFacialFrame(nextTime - LipTransitionTime, morphName, 1));
-                                frameList.Add(CreateFacialFrame(nextTime, morphName, 0));
-                            } else {
-                                frameList.Add(CreateFacialFrame(nextTime, morphName, 0));
-                            }
-
-                            break;
-                        }
-                        case LipCode.Closed: {
-                            AddSilenceFrame(frameList, currentTime);
-                            break;
-                        }
-                        // Don't generate frames for these control codes(?)
-                        case LipCode.Control1:
-                        case LipCode.Control2:
-                        case LipCode.Control3:
-                        case LipCode.Control4:
-                        case LipCode.Control5: {
-                            shouldUpdateLastFrameTime = false;
-                            break;
-                        }
-                        default:
-                            throw new ArgumentOutOfRangeException(nameof(lipCode), lipCode, "Invalid lip code.");
-                    }
-                } else {
-                    // Muted
-                    AddSilenceFrame(frameList, currentTime);
+                if (i + 1 == lipSyncControls.Length) {
+                    // Some appeals end on a vowel without an explicit close (54).
+                    AddSilenceFrame(frameList, currentTime + LipTransitionTime);
+                    break;
                 }
 
-                if (shouldUpdateLastFrameTime) {
-                    lastFrameTime = currentTime;
+                var nextTime = (float)lipSyncControls[i + 1].AbsoluteTime;
+                if (nextTime - currentTime > LipTransitionTime) {
+                    frameList.Add(CreateFacialFrame(nextTime - LipTransitionTime, morphName, 1));
                 }
+                frameList.Add(CreateFacialFrame(nextTime, morphName, 0));
             }
 
             return UniqueFacialFrames(frameList);
+        }
+
+        // A selected appeal overrides a shared cue at the same time, regardless
+        // of file order. Within a layer, keep the last authored state.
+        private static EventScenarioData[] OrderedControls(IEnumerable<EventScenarioData> cues) {
+            return cues.GroupBy(c => c.AbsoluteTime)
+                .Select(g => g.LastOrDefault(c => c.Layer != 0) ?? g.Last())
+                .OrderBy(c => c.AbsoluteTime).ToArray();
         }
 
         private void AddSilenceFrame([NotNull, ItemNotNull] List<VmdFacialFrame> frameList, float currentTime) {
@@ -198,36 +114,6 @@ namespace OpenMLTD.MillionDance.Core {
             frameList.Add(CreateFacialFrame(currentTime, "M_e", 0));
             frameList.Add(CreateFacialFrame(currentTime, "M_o", 0));
             frameList.Add(CreateFacialFrame(currentTime, "M_n", 0));
-        }
-
-        [CanBeNull]
-        private static EventScenarioData FindNextActiveLipSyncFrame([NotNull, ItemNotNull] EventScenarioData[] controls, int currentIndex) {
-            var controlPointCount = controls.Length;
-
-            for (var i = currentIndex + 1; i < controlPointCount; i += 1) {
-                var frame = controls[i];
-                var lipCode = (LipCode)frame.Param;
-
-                if (DoesLipCodeInfluenceLipMorph(lipCode)) {
-                    return frame;
-                }
-            }
-
-            return null;
-        }
-
-        [CanBeNull]
-        private static EventScenarioData FindPreviousActiveLipSyncFrame([NotNull, ItemNotNull] EventScenarioData[] controls, int currentIndex) {
-            for (var i = currentIndex - 1; i >= 0; i -= 1) {
-                var frame = controls[i];
-                var lipCode = (LipCode)frame.Param;
-
-                if (DoesLipCodeInfluenceLipMorph(lipCode)) {
-                    return frame;
-                }
-            }
-
-            return null;
         }
 
         // Some codes influence lip morphs and make the character "moves" her mouth.
@@ -255,13 +141,11 @@ namespace OpenMLTD.MillionDance.Core {
         }
 
         [NotNull, ItemNotNull]
-        private VmdFacialFrame[] CreateFacialExpressionFrames([NotNull] ScenarioObject facialExpr, int formationNumber) {
+        private VmdFacialFrame[] CreateFacialExpressionFrames([NotNull] ScenarioObject facialExpr, int formationNumber, AppealType appealType) {
             var frameList = new List<VmdFacialFrame>();
 
-            // At a scene cut multiple events can share a timestamp. Only the final state is visible.
-            var controls = facialExpr.Scenario
-                .Where(s => s.Type == ScenarioDataType.FacialExpression && s.Idol == formationNumber - 1)
-                .GroupBy(s => s.AbsoluteTime).Select(g => g.Last()).OrderBy(s => s.AbsoluteTime);
+            var controls = OrderedControls(facialExpr.Scenario.Where(s => s.Type == ScenarioDataType.FacialExpression &&
+                s.Idol == formationNumber - 1 && s.IsForAppeal(appealType)));
 
             var mappings = _conversionConfig.FacialExpressionMappings;
             var missing = new HashSet<int>();
