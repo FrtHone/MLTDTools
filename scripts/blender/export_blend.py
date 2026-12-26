@@ -108,17 +108,29 @@ def main(args):
     path = args.input / 'camera.json'
     start = 1
     if path.exists():
-        camera = import_camera(path, scale)
+        camera = import_camera(path, scale, args.height)
         end = max(end, round(camera.animation_data.action.frame_range[1]))
         # An establishing shot can be empty when no stage is supplied.
         from bpy_extras.object_utils import world_to_camera_view
         scene.frame_set(1)
-        focus = Vector((0, 0, args.height / 200))
-        if 'センター' in rig.pose.bones:
-            focus += rig.pose.bones['センター'].head
-        screen = world_to_camera_view(scene, camera, focus)
-        if not (screen.z > 0 and 0 < screen.x < 1 and 0 < screen.y < 1):
+        def in_frame():
+            focus = Vector((0, 0, args.height / 200))
+            if 'センター' in rig.pose.bones:
+                focus += rig.pose.bones['センター'].head
+            for point in [focus] + ([rig.pose.bones['頭'].head] if '頭' in rig.pose.bones else []):
+                screen = world_to_camera_view(scene, camera, point)
+                if screen.z > 0 and .12 < screen.x < .88 and .12 < screen.y < .88:
+                    return True
+            return False
+
+        if not in_frame():
+            # Some long opening shots pan onto the dancer well before the cut.
             start = min((m.frame for m in scene.timeline_markers if m.frame > 1), default=1)
+            for frame in range(1 + scene.render.fps, min(start, 1 + scene.render.fps * 8), scene.render.fps):
+                scene.frame_set(frame)
+                if in_frame():
+                    start = frame
+                    break
     scene.frame_start = 1
     scene.frame_end = end if end > 1 else 250
     scene.frame_set(start)

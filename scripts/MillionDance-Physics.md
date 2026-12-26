@@ -19,12 +19,12 @@
 
 ## 从附带补丁重建
 
-在 Windows 安装 Git、Visual Studio MSBuild 和 .NET Framework 4.7.2 目标包。将本程序文件夹命名为 MillionDance-Physics-v2，放在 [MLTDTools](https://github.com/OpenMLTD/MLTDTools/tree/e2ba4ccf839b687bdb3084728dd1c1d8d6062e37) 源码文件夹旁边。使用该提交的干净源码，在仓库根目录执行以下 PowerShell 命令。当前工作区已应用补丁，可直接执行最后一条构建命令。
+在 Windows 安装 Git、Visual Studio MSBuild 和 .NET Framework 4.7.2 目标包。将解压后的 MillionDance-Blender-v2 放在源码文件夹旁边。使用[上游 e2ba4cc](https://github.com/OpenMLTD/MLTDTools/tree/e2ba4ccf839b687bdb3084728dd1c1d8d6062e37) 的干净源码时，在仓库根目录按顺序执行以下 PowerShell 命令。本分支已包含补丁的改动和构建脚本，只需执行最后一条命令。
 
 ```powershell
-Copy-Item ..\MillionDance-Physics-v2\Source\* .\scripts\
-git apply .\scripts\milliondance-physics.patch
-.\scripts\build_milliondance_physics.ps1 -ReleaseDir ..\MillionDance-Physics-v2 -OutputDir ..\MillionDance-Rebuilt
+Copy-Item ..\MillionDance-Blender-v2\Source\* .\scripts\
+git apply .\scripts\milliondance-blender.patch
+.\scripts\build_milliondance_physics.ps1 -ReleaseDir ..\MillionDance-Blender-v2\bin -OutputDir ..\MillionDance-Rebuilt
 ```
 
 构建脚本复用发布目录的 32 位依赖和修复后的 AssetStudio.dll。需要从源码重建该 DLL 时，按 MillionDance-Unity2021.md 操作。程序运行时需保留 Resources、各 DLL 和 TDFacial 文件。

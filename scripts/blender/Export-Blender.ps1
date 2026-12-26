@@ -6,6 +6,7 @@ param(
     [ValidateRange(1,300)][int] $Height = 160,
     [ValidateRange(1,39)][int] $MotionNumber = 1,
     [ValidateRange(1,39)][int] $FormationNumber = 1,
+    [ValidatePattern('^[A-Za-z0-9_-]+$')][string] $Song,
     [string] $Body, [string] $Head, [string] $Dance, [string] $Scenario, [string] $Camera,
     [string] $Blender, [string] $Bin,
     [switch] $ModelOnly, [switch] $Raw, [switch] $KeepIntermediate, [switch] $Force
@@ -49,9 +50,19 @@ $headPath = Find-MillionDanceBundle 'ch' $Head $true
 $extract = @('-Bin', (Resolve-Path -LiteralPath $Bin).Path, '-Body', $bodyPath, '-Head', $headPath,
     '-Height', $Height, '-MotionNumber', $MotionNumber, '-FormationNumber', $FormationNumber)
 if (!$ModelOnly) {
+    if ($Song) {
+        # Restrict all three inputs to the requested song in a mixed folder.
+        # Explicit paths still win, e.g. for a non-standard camera bundle.
+        if (!$Dance) { $Dance = Join-Path $inputPath ('dan_{0}_{1:00}.imo.unity3d' -f $Song,$MotionNumber) }
+        if (!$Scenario) { $Scenario = Join-Path $inputPath "scrobj_$Song.unity3d" }
+        if (!$Camera) {
+            $candidate = Join-Path $inputPath "cam_$Song.imo.unity3d"
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { $Camera = $candidate }
+        }
+    }
     $dancePath = Find-MillionDanceBundle 'dan' $Dance $false
     $scriptPath = Find-MillionDanceBundle 'scrobj' $Scenario ([bool]$dancePath)
-    $cameraPath = Find-MillionDanceBundle 'cam' $Camera $false
+    if (!$Song -or $Camera) { $cameraPath = Find-MillionDanceBundle 'cam' $Camera $false }
     if ($dancePath) { $extract += @('-Dance', $dancePath) }
     if ($scriptPath) { $extract += @('-Scenario', $scriptPath) }
     if ($cameraPath) { $extract += @('-Camera', $cameraPath) }

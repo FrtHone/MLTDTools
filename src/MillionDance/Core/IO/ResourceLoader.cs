@@ -11,6 +11,7 @@ using Imas.Data.Serialized.Sway;
 using JetBrains.Annotations;
 using OpenMLTD.MillionDance.Entities.Internal;
 using OpenMLTD.MillionDance.Entities.Mltd;
+using OpenMLTD.MillionDance.Extensions;
 
 namespace OpenMLTD.MillionDance.Core.IO {
     internal static class ResourceLoader {
@@ -109,9 +110,64 @@ namespace OpenMLTD.MillionDance.Core.IO {
                 }
             }
 
+            AlignHairAccessories(meshList);
             var result = CompositeMesh.FromMeshes(meshList.ToArray());
 
             return result;
+        }
+
+        // Some accessories (ex017_acc01 on 039kon) use a different rest pose
+        // from the braid, despite sharing its bones. PMX only has one bind
+        // pose per bone, so skin the accessory into the hair mesh's rest frame.
+        private static void AlignHairAccessories(List<PrettyMesh> meshes) {
+            var hair = meshes.Find(m => m.Name == "hair" || m.Name.StartsWith("hair(", StringComparison.Ordinal));
+            if (hair == null || hair.BindPose.Length != hair.BoneNameHashes.Length) {
+                return;
+            }
+
+            foreach (var acc in meshes) {
+                if (!acc.Name.Contains("_acc") || acc.Shape?.Shapes.Length > 0 ||
+                    acc.VertexCount != acc.Skin.Length || acc.VertexCount != acc.Normals.Length ||
+                    acc.BindPose.Length == 0 || acc.BindPose.Length != acc.BoneNameHashes.Length) {
+                    continue;
+                }
+
+                var transforms = new OpenTK.Matrix4[acc.BindPose.Length];
+                var differs = false;
+                for (var j = 0; j < transforms.Length; ++j) {
+                    var k = Array.IndexOf(hair.BoneNameHashes, acc.BoneNameHashes[j]);
+                    if (k < 0) {
+                        differs = false;
+                        break;
+                    }
+                    var accessory = acc.BindPose[j].ToOpenTK();
+                    var reference = hair.BindPose[k].ToOpenTK();
+                    transforms[j] = accessory * reference.Inverted();
+                    differs |= transforms[j].ExtractTranslation().Length > 0.001f;
+                }
+                if (!differs) {
+                    continue;
+                }
+
+                for (var i = 0; i < acc.VertexCount; ++i) {
+                    var p = OpenTK.Vector3.Zero;
+                    var n = OpenTK.Vector3.Zero;
+                    foreach (var influence in acc.Skin[i]) {
+                        if (influence == null || influence.Weight <= 0) {
+                            continue;
+                        }
+                        var transform = transforms[influence.BoneIndex];
+                        p += influence.Weight * OpenTK.Vector3.TransformPosition(acc.Vertices[i].ToOpenTK(), transform);
+                        n += influence.Weight * OpenTK.Vector3.TransformNormal(acc.Normals[i].ToOpenTK(), transform);
+                    }
+                    if (n.LengthSquared > 0) {
+                        n.Normalize();
+                        acc.Vertices[i] = new Vector3(p.X, p.Y, p.Z);
+                        acc.Normals[i] = new Vector3(n.X, n.Y, n.Z);
+                    }
+                }
+                Trace.WriteLine($"Aligned accessory to hair bind pose: {acc.Name} ({acc.VertexCount} vertices)");
+            }
         }
 
         [CanBeNull]

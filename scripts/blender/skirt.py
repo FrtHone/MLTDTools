@@ -42,6 +42,13 @@ def add_skirt(bones, tracks):
             panels[root.name] = (child.pos[0], child.pos[2])
     if len(panels) < 4:
         return 0
+    # The ex017 skirt alternates one- and two-link panels down to the knee.
+    # Identify the layout and length, so shorter, single-link skirts keep
+    # their original motion and clearance.
+    knee_length = (len(panels) == 12 and
+                   all(name in index for name in ('skirt_F2', 'skirt_B2', '左ひざ')) and
+                   abs(bones[index['skirt_F2']].pos[1] - bones[index['左ひざ']].pos[1])
+                   < .05 * abs(bones[index['左足']].pos[1] - bones[index['左ひざ']].pos[1]))
     pos = np.array(list(panels.values()), dtype=float)
     width = np.max(np.abs(pos), axis=0)
     if np.min(width) < 1e-6:
@@ -58,9 +65,18 @@ def add_skirt(bones, tracks):
     # limits of the stride, with a small clearance as the feet separate.
     sx = .68 * ((lx + rx) / 2 + (lx - rx) / 2 * x)
     front = np.minimum(lz, rz)
-    rear = np.maximum(lz, rz) + np.minimum(.03, .15 * np.abs(lz - rz))
+    rear = np.maximum(lz, rz)
+    if knee_length:
+        # When both thighs rise, the rear hem must still clear the seat.
+        front = np.minimum(front, 0)
+        rear = np.maximum(rear, 0)
+    rear += np.minimum(.03, .15 * np.abs(lz - rz))
     sz = .85 * ((front + rear) / 2 + (rear - front) / 2 * z)
     sz += .05 * (1 - z*z) * x * (lz - rz)
+    if knee_length:
+        # A small radial opening keeps the inner layer off the thighs.
+        sx += .095 * x
+        sz += .095 * z
 
     # A little free movement at rest and a symmetric filter avoid jitter or
     # frame lag. The rotation axis is cross((0,-1,0), (sx,0,sz)).
@@ -68,7 +84,7 @@ def add_skirt(bones, tracks):
     padded = np.pad(v, ((1, 1), (0, 0), (0, 0)), mode='edge')
     v = .2 * padded[:-2] + .6 * v + .2 * padded[2:]
     length = np.linalg.norm(v, axis=-1)
-    half = np.clip(length - .04, 0, .96) * .5
+    half = np.clip(length - (.01 if knee_length else .04), 0, .96) * .5
     v *= (np.sin(half) / np.maximum(length, 1e-9))[:, :, None]
 
     added = 0

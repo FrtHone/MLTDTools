@@ -1,5 +1,5 @@
 diff --git a/AssetStudio/AssetsManager.cs b/AssetStudio/AssetsManager.cs
-index 4c25ab0..f6453ac 100644
+index 4c25ab0..84f3baa 100644
 --- a/AssetStudio/AssetsManager.cs
 +++ b/AssetStudio/AssetsManager.cs
 @@ -1,5 +1,6 @@
@@ -43,9 +43,9 @@ index 4c25ab0..f6453ac 100644
                                  break;
                              case ClassIDType.Shader:
 -                                obj = new Shader(objectReader);
-+                                // New shader programs have a different layout. MillionDance uses
++                                // Unity 2020+ shader programs have a different layout. MillionDance uses
 +                                // material properties only, so retain these as opaque objects.
-+                                obj = objectReader.version[0] >= 2021 ? new Object(objectReader) : new Shader(objectReader);
++                                obj = objectReader.version[0] >= 2020 ? new Object(objectReader) : new Shader(objectReader);
                                  break;
                              case ClassIDType.SkinnedMeshRenderer:
                                  obj = new SkinnedMeshRenderer(objectReader);

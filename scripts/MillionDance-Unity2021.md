@@ -1,6 +1,6 @@
-# MillionDance 的 Unity 2021 模型读取修复
+# MillionDance 的 Unity 2020 和 2021 模型读取修复
 
-本地构建使用 [MLTDTools v0.3.0](https://github.com/OpenMLTD/MLTDTools/releases/tag/v0.3.0) 的 MillionDance 和配套依赖，只重建了 `AssetStudio.dll`。该版本和 MLTDTools 的 `e2ba4cc` 都指向 [hozuki/AssetStudio 的 e81c66b](https://github.com/hozuki/AssetStudio/tree/e81c66b7a8bd48d97c76f8b25ee72cd9d6f33ee3)。补丁保存在 `scripts/assetstudio-unity2021.patch`，以便在另一份源码中重建子模块的改动。
+本文记录单独替换 [MLTDTools v0.3.0](https://github.com/OpenMLTD/MLTDTools/releases/tag/v0.3.0) 中 `AssetStudio.dll` 的读取测试。完整的 Blender 发布包还重建了 `MillionDance.exe`，包含物理、表情和头饰等修复。上游 v0.3.0 和 MLTDTools 的 `e2ba4cc` 都指向 [hozuki/AssetStudio 的 e81c66b](https://github.com/hozuki/AssetStudio/tree/e81c66b7a8bd48d97c76f8b25ee72cd9d6f33ee3)。读取补丁保存在 `scripts/assetstudio-unity2021.patch`。
 
 ## 原因
 
@@ -9,11 +9,11 @@
 - 读取 UnityFS 时分别处理 v7 起的文件头对齐和标志位 `0x200` 指定的数据起始对齐。旧版 v6 样本不需要这些填充。
 - 更新渲染器标志、材质关键字与整型参数、贴图 mip 和平台数据的读取。网格与贴图共用的流偏移在 Unity 2020 起占 64 位。版本分支参考了 [AssetStudio 上游](https://github.com/Perfare/AssetStudio/tree/d158e86/AssetStudio)。
 - 仅在只有一个骨骼索引且没有权重通道时赋予权重 1。新版脸、眼和头饰共 1,352 个顶点使用这种布局。
-- MillionDance 使用材质中的纹理引用。2021 及以上的着色器程序保留为原始对象，不交给旧版着色器解析器。读取失败时将文件或对象信息写入程序日志。
+- MillionDance 使用材质中的纹理引用。自 Unity 2020 起，着色器程序的序列化布局与旧版解析器不兼容。读取器将这些 Shader 保留为原始对象，继续读取材质和贴图。该处理不还原 Unity 的着色器程序。Unity 2018 和 2019 仍使用原解析器。读取失败时将文件或对象信息写入程序日志。
 
 ## 重建与测试
 
-在 Windows 上安装 Git、Visual Studio 的 MSBuild 和 .NET Framework 4.7.2 目标包。如果从发布包重建，用 Git 克隆 [MLTDTools](https://github.com/OpenMLTD/MLTDTools)，将本目录中的补丁和两个 ps1 文件复制到仓库的 `scripts` 目录。在 MLTDTools 根目录用 PowerShell 执行。若已有初始化好的子模块，可跳过第一条命令。
+在 Windows 上安装 Git、Visual Studio 的 MSBuild 和 .NET Framework 4.7.2 目标包。[本分支](https://github.com/FrtHone/MLTDTools) 已包含下列脚本。若使用上游 `e2ba4cc`，将发布包 Source 中的 `assetstudio-unity2021.patch`、`build_milliondance_reader.ps1` 和 `test_milliondance_reader.ps1` 复制到仓库的 `scripts` 目录。在 MLTDTools 根目录用 PowerShell 执行。若已有初始化好的子模块，可跳过第一条命令。
 
 ```powershell
 git submodule update --init thirdparty/AssetStudio
@@ -35,4 +35,10 @@ $samples = (Get-ChildItem ..\pack -Recurse -File -Filter *.unity3d | Where-Objec
 | pr001_004yuk，Unity 2018.4 | 7,022 | 8,579 | 9 | 204 / 215 | 33 |
 | ss010_032emi，Unity 2021.3 | 10,908 | 12,369 | 13 | 184 / 195 | 33 |
 
-两组都通过了 PMX 结构、索引、骨骼权重与贴图检查。两种模式下旧包的 PMX 和 PNG 均与未修改的 v0.3.0 逐字节一致。未验证舞蹈、镜头包或其他 Unity 版本。Generic MMD 的 TDA 姿势刚体旋转校正仍是原版已知限制。
+两组都通过了 PMX 结构、索引、骨骼权重与贴图检查。两种模式下旧包的 PMX 和 PNG 均与未修改的 v0.3.0 逐字节一致。Generic MMD 的 TDA 姿势刚体旋转校正仍是原版已知限制。
+
+### Unity 2020.3.32f1 补充验证
+
+039kon 的 `cb_ex017_a` 和 `ch_ex017_039kon` 合计包含 10 个 Shader。早期补丁只对 Unity 2021 及以后版本跳过着色器程序的解析，处理这组 Unity 2020 模型时曾出现整数溢出、内存分配异常和读取越界。修复后身体包保留了 304 个对象，头部包保留了 96 个对象，数量均与文件索引相符。四组模型（004yuk、051tmg、039kon、032emi）的八个头身包均通过读取测试。
+
+使用 143 cm 身高分别搭配 s02kon（Unity 2018.4.12f1）和 s03kon（Unity 2021.3.21f1）导出。每组的模型、14 张贴图、三个 VMD 和相机 JSON 与修复前成功输出的文件逐字节一致，日志中不再出现 Shader 读取错误。表情映射表缺少的编号仍由 MillionDance 单独处理。

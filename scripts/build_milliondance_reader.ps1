@@ -27,6 +27,7 @@ if ($LASTEXITCODE -ne 0) {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot apply the reader patch. Check the AssetStudio revision and local edits.' }
 }
 
-& $msbuild $project /nologo /verbosity:minimal /p:Configuration=Release /p:Platform=AnyCPU
+& $msbuild $project /nologo /verbosity:minimal /p:Configuration=Release /p:Platform=AnyCPU `
+    /p:DebugType=none /p:DebugSymbols=false /p:Deterministic=true
 if ($LASTEXITCODE -ne 0) { throw 'AssetStudio build failed.' }
 Write-Output (Join-Path $studio 'AssetStudio\bin\Release\AssetStudio.dll')

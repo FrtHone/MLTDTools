@@ -4,7 +4,11 @@ Tools for [THE iDOLM@STER Million Live! Theater Days](https://millionlive.idolma
 
 ## MillionDance in this fork
 
-This fork adds a [Blender 4.5 command-line exporter](scripts/blender/README.md), [Unity 2021 bundle support](scripts/MillionDance-Unity2021.md), and [PMX physics and clearance controls](scripts/MillionDance-Physics.md). It also reads lip cues from view-specific scenarios and fixes overlapping eyelid keys. The release links below point to the original tools.
+This fork adds a [Blender 4.5 command-line exporter](scripts/blender/README.md), [Unity 2020 and 2021 bundle support](scripts/MillionDance-Unity2021.md), and [PMX physics and clearance controls](scripts/MillionDance-Physics.md). It also reads lip cues from view-specific scenarios and fixes overlapping eyelid keys.
+
+### 下载 Windows 版
+
+从[本分支的 Releases](https://github.com/FrtHone/MLTDTools/releases/latest) 下载 `MillionDance-Blender-v2.zip` 并完整解压。用 `Export-Blender.cmd` [导出 Blender 工程](scripts/blender/README.md)，或用 `bin\MillionDance.exe` 打开 MMD 转换界面。游戏资源需自行准备。下方 Upstream project 中的下载链接指向原项目。
 
 ### 从源码构建并导出 Blender 工程
 

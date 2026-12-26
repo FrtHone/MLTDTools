@@ -54,7 +54,56 @@ def _animate(owner, title, channels, starts):
     owner.animation_data.action_slot = slot
 
 
-def import_camera(path, scale):
+def _smoothstep(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _height_correction(scene, camera, samples, starts, scale, height, fps):
+    # MLTD shots use a 160 cm reference. This is a framing heuristic for
+    # other heights, not an additional transform from the source camera.
+    offset_m = (height - 160) / 100 * scale / 0.08
+    offsets = []
+    for sample in samples:
+        target_y = sample["TargetY"]
+        distance = (_point(sample, "Target", 1) - _point(sample, "Position", 1)).length
+        # Approximate image heights per metre at the focus point for 16:9.
+        magnification = sample["FocalLength"] / SENSOR_WIDTH * (16 / 9) / distance
+        close = _smoothstep(0.80, 1.55, magnification)
+        # A low or full-body shot needs less correction. Suppress the offset
+        # on tight shots of shoes, clothes and hands below the face.
+        face = _smoothstep(1.11, 1.335, target_y)
+        weight = min(1.0, max(0.0, target_y / 2)) * (1 - close * (1 - face))
+        offsets.append(offset_m * weight)
+
+    # Smooth within each shot only. Do not bleed values across hard cuts.
+    radius = round(fps / 6)
+    kernel = [radius + 1 - abs(i) for i in range(-radius, radius + 1)]
+    weight = sum(kernel)
+    positions = []
+    boundaries = sorted(starts) + [len(samples)]
+    for start, end in zip(boundaries, boundaries[1:]):
+        for i in range(start, end):
+            z = sum(w * offsets[min(end - 1, max(start, i + j - radius))]
+                    for j, w in enumerate(kernel)) / weight
+            positions.append((0, 0, z))
+
+    # Keep every original camera key. Setting the constraint influence to
+    # zero restores the unmodified MLTD shot, even after scrubbing.
+    control = bpy.data.objects.new("MLTD Camera Height", None)
+    scene.collection.objects.link(control)
+    control.empty_display_size = 0.02
+    control.hide_render = True
+    _animate(control, "MLTD Camera Height", {"location": positions}, starts)
+    correction = camera.constraints.new("COPY_LOCATION")
+    correction.name = "Height Correction"
+    correction.target = control
+    correction.use_x = correction.use_y = False
+    correction.use_z = correction.use_offset = True
+    print(f"MLTD Camera: adjustable height correction for {height} cm")
+
+
+def import_camera(path, scale, height=160):
     """Read camera.json at 60 Hz. Sample frame zero at Blender frame one."""
     scene = bpy.context.scene
     original = json.loads(Path(path).read_text(encoding="utf-8-sig"))
@@ -94,6 +143,8 @@ def import_camera(path, scale):
     camera.rotation_mode = "QUATERNION"
     _animate(camera, "MLTD Camera", {"location": locations, "rotation_quaternion": rotations}, starts)
     _animate(lens, "MLTD Focal Length", {"lens": lenses}, starts)
+    if height != 160:
+        _height_correction(scene, camera, samples, starts, scale, height, fps)
     for number, i in enumerate(sorted(starts), 1):
         scene.timeline_markers.new(f"Shot {number:02d}", frame=i + 1)
     scene.camera = camera
